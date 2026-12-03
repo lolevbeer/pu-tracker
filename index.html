@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Batch PU Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* shadcn/ui neutral tokens. One narrow column, hairline borders, no color except the destructive state. */
+:root {
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  --muted: #f5f5f5;
+  --muted-foreground: #737373;
+  --border: #e5e5e5;
+  --primary: #171717;
+  --primary-foreground: #fafafa;
+  --destructive: #dc2626;
+  --ring: #a3a3a3;
+  --heat: #ea580c;
+  --cool: #2563eb;
+  --radius: 0.5rem;
+  --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --background: #0a0a0a;
+    --foreground: #fafafa;
+    --muted: #262626;
+    --muted-foreground: #a3a3a3;
+    --border: #262626;
+    --primary: #e5e5e5;
+    --primary-foreground: #171717;
+    --destructive: #f87171;
+    --ring: #737373;
+    --heat: #fb923c;
+    --cool: #60a5fa;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0a0a0a;
+  --foreground: #fafafa;
+  --muted: #262626;
+  --muted-foreground: #a3a3a3;
+  --border: #262626;
+  --primary: #e5e5e5;
+  --primary-foreground: #171717;
+  --destructive: #f87171;
+  --ring: #737373;
+  --heat: #fb923c;
+  --cool: #60a5fa;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main { max-width: 640px; margin: 0 auto; padding: 24px 16px 56px; display: flex; flex-direction: column; gap: 24px; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.logo { height: 32px; width: auto; color: var(--foreground); flex: none; }
+h1 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 14px; font-weight: 500; margin: 0 0 12px; }
+.muted { color: var(--muted-foreground); }
+label { font-size: 14px; font-weight: 500; display: flex; flex-direction: column; gap: 6px; }
+input[type="text"], input[type="number"], input[type="time"] {
+  font: inherit; font-size: 16px; color: var(--foreground); background: transparent;
+  border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px);
+  height: 40px; padding: 0 12px; min-width: 0; width: 100%;
+}
+input[type="time"] { appearance: none; -webkit-appearance: none; font-variant-numeric: tabular-nums; }
+input[type="time"]::-webkit-calendar-picker-indicator { display: none; -webkit-appearance: none; }
+input::placeholder { color: var(--muted-foreground); }
+input:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+button {
+  font: inherit; font-weight: 500; cursor: pointer; height: 40px; padding: 0 16px;
+  border-radius: calc(var(--radius) - 2px); border: 1px solid var(--border);
+  background: transparent; color: var(--foreground); white-space: nowrap;
+}
+button:hover { background: var(--muted); }
+button.primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+button.primary:hover { opacity: 0.9; background: var(--primary); }
+button.ghost { border-color: transparent; color: var(--muted-foreground); }
+button.sm { height: 28px; padding: 0 8px; font-size: 13px; }
+
+
+#example-note { border: 1px dashed var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+#example-note[hidden] { display: none; }
+
+#status[data-tone="crit"] #status-title { color: var(--destructive); }
+#status-title { font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
+#status-sub { color: var(--muted-foreground); margin-top: 4px; max-width: 60ch; }
+
+.entry { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 12px; align-items: end; }
+#entry-error { color: var(--destructive); font-size: 13px; }
+#entry-error:empty { display: none; }
+#since { font-size: 13px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+#since[data-late="1"] { color: var(--destructive); font-weight: 500; }
+#hlt-line:empty { display: none; }
+[hidden] { display: none !important; }
+.entry-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 12px; }
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--border); border-radius: var(--radius); }
+.stat { padding: 12px 14px; min-width: 0; border-left: 1px solid var(--border); }
+.stat:first-child { border-left: 0; }
+.stat .k { font-size: 13px; color: var(--muted-foreground); }
+.stat .v { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.stat .u { font-size: 12px; color: var(--muted-foreground); }
+
+.bar { position: relative; height: 8px; background: var(--muted); border-radius: 999px; overflow: hidden; }
+#bar-logged { position: absolute; left: 0; top: 0; bottom: 0; background: var(--heat); }
+#bar-cooldone { position: absolute; top: 0; bottom: 0; background: var(--cool); }
+#bar-cool { position: absolute; top: 0; bottom: 0; background: var(--cool); opacity: 0.35; }
+#lg-proj { font-size: 13px; color: var(--muted-foreground); margin-top: 8px; }
+
+#chart { width: 100%; height: auto; display: block; }
+#chart text { font-family: var(--font); font-size: 11px; fill: var(--muted-foreground); }
+#chart .grid { stroke: var(--border); stroke-width: 1; }
+#chart .temp { stroke: var(--heat); stroke-width: 1.75; fill: none; }
+#chart .temp-cool { stroke: var(--cool); stroke-width: 1.75; fill: none; }
+#chart .pu { stroke: var(--muted-foreground); stroke-width: 1.5; fill: none; stroke-dasharray: 4 3; }
+#chart .hlt { stroke: var(--muted-foreground); stroke-width: 1; fill: none; opacity: 0.8; }
+#chart .ref { stroke: var(--muted-foreground); stroke-width: 1; stroke-dasharray: 1 4; }
+#chart .dot-temp { fill: var(--heat); }
+#chart .dot-cool { fill: var(--cool); }
+#chart .dot-pu { fill: var(--muted-foreground); }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--muted-foreground); margin-top: 6px; }
+.legend svg { width: 22px; height: 8px; vertical-align: middle; margin-right: 6px; }
+
+.table-wrap { overflow: auto; max-height: 320px; border: 1px solid var(--border); border-radius: var(--radius); }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 8px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+th { position: sticky; top: 0; background: var(--background); font-size: 13px; color: var(--muted-foreground); font-weight: 500; }
+th:first-child, td:first-child { text-align: left; }
+td button { height: 24px; padding: 0 8px; border-color: transparent; color: var(--muted-foreground); }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+#copy-msg { font-size: 13px; color: var(--muted-foreground); }
+#csv-out { width: 100%; height: 110px; margin-top: 10px; font-family: ui-monospace, monospace; font-size: 12px; color: var(--foreground); background: var(--muted); border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); padding: 8px; }
+#csv-out[hidden] { display: none; }
+
+details { border-top: 1px solid var(--border); padding-top: 16px; }
+summary { cursor: pointer; font-weight: 500; }
+.settings { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 16px; align-items: end; }
+.settings label, .settings .field { font-size: 13px; font-weight: 400; color: var(--muted-foreground); display: flex; flex-direction: column; gap: 6px; }
+.select { position: relative; }
+.select-trigger { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 16px; font-weight: 400; padding: 0 12px; }
+.select-trigger:hover { background: transparent; }
+.select-trigger svg { width: 16px; height: 16px; opacity: 0.5; flex: none; }
+.select-content { position: absolute; left: 0; bottom: calc(100% + 4px); min-width: 100%; z-index: 10; background: var(--background); border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); padding: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1); }
+.select-content[hidden] { display: none; }
+.select-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 4px; cursor: pointer; font-size: 14px; color: var(--foreground); white-space: nowrap; }
+.select-item:hover, .select-item:focus { background: var(--muted); outline: none; }
+.select-item svg { width: 16px; height: 16px; visibility: hidden; flex: none; }
+.select-item[aria-selected="true"] svg { visibility: visible; }
+.note { font-size: 13px; color: var(--muted-foreground); margin: 12px 0 0; max-width: 65ch; }
+
+@media (max-width: 560px) {
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .stat:nth-child(3) { border-left: 0; }
+  .stat:nth-child(n+3) { border-top: 1px solid var(--border); }
+  .settings { grid-template-columns: repeat(2, 1fr); }
+  .entry { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><svg class="logo" viewBox="0 0 480 525" role="img" aria-label="Lolev Beer"><g transform="translate(0.891391, 0.103758)" fill="currentColor" fill-rule="evenodd"><path d="M363.929591,32.8777392 C364.344591,32.1837392 373.280532,19.2163374 388.370735,0 C376.743913,20.4138491 372.271401,29.840822 368.792621,35.6612382 C372.680139,31.884489 381.914097,29.7992254 393.519908,33.2747636 C385.598474,46.5188585 375.595458,50.9180619 363.510861,46.4723735 C360.291902,50.4420376 359.938734,54.3116485 358.129504,57.2137438 C366.054944,53.4594853 379.08283,51.8025648 398.155558,59.5296401 C385.122113,86.6663342 352.61807,81.6996899 350.471525,74.8739529 C347.243501,79.9995012 346.217609,85.02651 344.608609,88.82651 C353.973736,76.6445197 386.731624,82.084775 393.519908,88.82651 C389.47655,110.319379 362.004018,125.933136 336.795351,110.761612 C334.290082,120.611608 332.110733,127.458167 330.687179,137.415307 C331.098139,136.944067 340.035463,119.507926 380.580352,128.286114 C374.342238,173.665359 330.276829,165.11021 327.349533,157.067079 C327.349533,163.816242 325.620843,172.657621 325.344035,192.116626 C332.895399,174.500908 361.011082,167.63506 368.792621,167.277299 C368.709009,170.618224 363.510861,236.04753 325.344035,236.04753 C325.344035,246.891089 325.77485,250.649452 329.112496,262.448121 C332.219654,253.440489 340.035463,247.721568 350.471525,244.111908 C344.608609,265.323548 342.785046,283.277292 351.885115,295.601205 C366.976216,313.523162 389.088417,322.505792 401.401209,329.310436 C413.081517,335.765537 426.297773,341.55226 449.284944,359.322165 C493.25129,394.335583 474.767429,512.340658 472.710011,524.899354 C463.388027,524.667526 457.843894,524.667526 456.077609,524.899354 C456.077609,524.899354 451.962911,524.899354 443.733513,524.899354 C451.633394,471.058728 449.284944,442.417353 449.284944,442.417353 C395.008832,480.26246 347.999951,442.397625 330.687179,420.740305 C343.679465,396.386805 395.081324,366.486047 435.744337,379.361739 C432.064621,371.503301 418.29624,362.87764 404.147409,355.917483 C355.791756,392.814661 299.281229,387.13941 268.873482,344.738506 C292.660132,323.708433 319.792225,314.777033 344.608609,323.708433 C336.838609,317.494016 330.687179,311.039435 327.349533,304.98216 C261.322118,336.538708 251.259675,265.664522 252.040246,250.391172 C267.665252,248.638274 296.126648,251.385838 308.808961,262.448121 C305.440593,250.391172 305.447593,238.945324 305.440593,238.919324 C284.565936,247.721972 252.215658,219.922711 258.079609,163.816242 C290.642446,171.810075 299.327648,175.757077 305.440593,189.91132 C305.440593,175.538288 307.224323,167.277299 308.808961,157.067079 C277.161744,163.128092 261.801482,136.207764 268.873482,101.662764 C273.147836,100.329764 306.411678,98.0453624 316.243678,131.66517 C317.7941,116.39572 325.340806,104.347741 325.344035,104.33972 C303.42328,108.332846 281.802526,80.8489886 297.225085,54.0079696 C312.527733,59.6177941 328.317615,69.1732662 330.687179,89.7503753 C330.786179,89.5396253 335.020478,79.3505768 341.911566,69.1732662 C332.989738,68.0282134 312.398609,59.5296401 323.472609,28.8402421 C336.172777,33.9666583 346.428177,37.9766709 349.61198,55.2684735 C352.23705,50.6801921 354.309428,47.9220162 358.129504,42.3092245 C341.084559,36.2655252 350.038493,19.2163374 356.376493,9.58033745 C363.635971,16.3662086 366.15367,24.1320092 363.929591,32.8777392 Z" transform="translate(365.153882, 262.449677) scale(-1, 1) translate(-365.153882, -262.449677)"/><path d="M111.929591,32.8777392 C112.344591,32.1837392 121.280532,19.2163374 136.370735,0 C124.743913,20.4138491 120.271401,29.840822 116.792621,35.6612382 C120.680139,31.884489 129.914097,29.7992254 141.519908,33.2747636 C133.598474,46.5188585 123.595458,50.9180619 111.510861,46.4723735 C108.291902,50.4420376 107.938734,54.3116485 106.129504,57.2137438 C114.054944,53.4594853 127.08283,51.8025648 146.155558,59.5296401 C133.122113,86.6663342 100.61807,81.6996899 98.4715254,74.8739529 C95.2435006,79.9995012 94.2176095,85.02651 92.6086095,88.82651 C101.973736,76.6445197 134.731624,82.084775 141.519908,88.82651 C137.47655,110.319379 110.004018,125.933136 84.795351,110.761612 C82.2900823,120.611608 80.1107331,127.458167 78.6871789,137.415307 C79.0981389,136.944067 88.0354626,119.507926 128.580352,128.286114 C122.342238,173.665359 78.2768286,165.11021 75.3495328,157.067079 C75.3495328,163.816242 73.6208426,172.657621 73.3440353,192.116626 C80.895399,174.500908 109.011082,167.63506 116.792621,167.277299 C116.709009,170.618224 111.510861,236.04753 73.3440353,236.04753 C73.3440353,246.891089 73.7748503,250.649452 77.1124964,262.448121 C80.2196536,253.440489 88.0354626,247.721568 98.4715254,244.111908 C92.6086095,265.323548 90.785046,283.277292 99.885115,295.601205 C114.976216,313.523162 137.088417,322.505792 149.401209,329.310436 C161.081517,335.765537 174.297773,341.55226 197.284944,359.322165 C241.25129,394.335583 222.767429,512.340658 220.710011,524.899354 C211.388027,524.667526 205.843894,524.667526 204.077609,524.899354 C204.077609,524.899354 199.962911,524.899354 191.733513,524.899354 C199.633394,471.058728 197.284944,442.417353 197.284944,442.417353 C143.008832,480.26246 95.9999505,442.397625 78.6871789,420.740305 C91.6794648,396.386805 143.081324,366.486047 183.744337,379.361739 C180.064621,371.503301 166.29624,362.87764 152.147409,355.917483 C103.791756,392.814661 47.2812287,387.13941 16.8734817,344.738506 C40.660132,323.708433 67.7922252,314.777033 92.6086095,323.708433 C84.8386095,317.494016 78.6871789,311.039435 75.3495328,304.98216 C9.32211792,336.538708 -0.740324889,265.664522 0.0402460043,250.391172 C15.665252,248.638274 44.1266483,251.385838 56.8089607,262.448121 C53.4405929,250.391172 53.4475929,238.945324 53.4405929,238.919324 C32.5659359,247.721972 0.215657826,219.922711 6.07960947,163.816242 C38.6424458,171.810075 47.3276484,175.757077 53.4405929,189.91132 C53.4405929,175.538288 55.224323,167.277299 56.8089607,157.067079 C25.1617439,163.128092 9.80148168,136.207764 16.8734817,101.662764 C21.1478361,100.329764 54.4116776,98.0453624 64.2436776,131.66517 C65.7940996,116.39572 73.3408061,104.347741 73.3440353,104.33972 C51.4232803,108.332846 29.8025262,80.8489886 45.2250848,54.0079696 C60.5277326,59.6177941 76.3176147,69.1732662 78.6871789,89.7503753 C78.7861789,89.5396253 83.0204778,79.3505768 89.9115659,69.1732662 C80.9897378,68.0282134 60.3986095,59.5296401 71.4726095,28.8402421 C84.1727771,33.9666583 94.4281768,37.9766709 97.6119802,55.2684735 C100.23705,50.6801921 102.309428,47.9220162 106.129504,42.3092245 C89.0845593,36.2655252 98.0384929,19.2163374 104.376493,9.58033745 C111.635971,16.3662086 114.15367,24.1320092 111.929591,32.8777392 Z"/></g></svg><h1>Batch PU Tracker</h1></div>
+  </header>
+
+  <div id="example-note" hidden>
+    <span class="muted">Showing example data.</span>
+    <button type="button" id="start-real" class="primary sm">Start a real run</button>
+  </div>
+
+  <section id="status" data-tone="info" aria-live="polite">
+    <div id="status-title">Log your first tank temperature.</div>
+    <div id="status-sub"></div>
+  </section>
+
+  <section>
+    <form id="entry-form" class="entry" autocomplete="off" novalidate>
+      <label><span>Tank (<span class="deg">°F</span>)</span>
+        <input type="number" id="temp-input" inputmode="decimal" step="0.1" placeholder="148.5">
+      </label>
+      <label><span>Hot liquor (<span class="deg">°F</span>)</span>
+        <input type="number" id="hlt-input" inputmode="decimal" step="0.1" placeholder="optional">
+      </label>
+      <label>Time
+        <input type="time" id="time-input" step="1">
+      </label>
+      <button type="submit" class="primary" id="log-btn">Log reading</button>
+    </form>
+    <div class="entry-actions">
+      <button type="button" id="cool-btn">Mark cooling started</button>
+      <button type="button" id="sound-btn" class="ghost" aria-pressed="false">Sound off</button>
+      <span id="since"></span>
+      <span id="entry-error" role="alert"></span>
+    </div>
+    <p id="hlt-line" class="note"></p>
+  </section>
+
+  <section class="stats">
+    <div class="stat"><div class="k">Total PUs</div><div class="v" id="t-total">0.0</div><div class="u" id="t-total-u">target 75</div></div>
+    <div class="stat"><div class="k">Tank</div><div class="v" id="t-temp">–</div><div class="u" id="t-temp-u">°F</div></div>
+    <div class="stat"><div class="k">Earning</div><div class="v" id="t-rate">0.0</div><div class="u">PU per minute</div></div>
+    <div class="stat"><div class="k">Change</div><div class="v" id="t-climb">–</div><div class="u"><span class="deg">°F</span> per minute</div></div>
+  </section>
+
+  <section>
+    <div class="bar" aria-hidden="true"><div id="bar-logged"></div><div id="bar-cooldone"></div><div id="bar-cool"></div></div>
+    <div id="lg-proj"></div>
+  </section>
+
+  <section>
+    <div id="chart-wrap"><svg id="chart" viewBox="0 0 640 240" role="img" aria-label="Tank temperature and cumulative PUs by minute"></svg></div>
+    <div class="legend">
+      <span><svg viewBox="0 0 22 8" aria-hidden="true"><line x1="0" y1="4" x2="22" y2="4" stroke="currentColor" stroke-width="1.75" style="color:var(--heat)"/></svg>Tank <span class="deg">°F</span> while heating</span>
+      <span><svg viewBox="0 0 22 8" aria-hidden="true"><line x1="0" y1="4" x2="22" y2="4" stroke="currentColor" stroke-width="1.75" style="color:var(--cool)"/></svg>while cooling</span>
+      <span><svg viewBox="0 0 22 8" aria-hidden="true"><line x1="0" y1="4" x2="22" y2="4" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/></svg>Cumulative PUs, right axis</span>
+      <span id="lg-hlt" hidden><svg viewBox="0 0 22 8" aria-hidden="true"><line x1="0" y1="4" x2="22" y2="4" stroke="currentColor" stroke-width="1"/></svg>Hot liquor</span>
+      <span>Minutes along the bottom</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Readings</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Time</th><th class="deg">°F</th><th id="th-hlt" hidden>Hot liquor</th><th>PU/min</th><th>Total PUs</th><th></th></tr></thead>
+        <tbody id="log-body"></tbody>
+      </table>
+    </div>
+    <div class="row-actions">
+      <button type="button" id="copy-btn">Copy log as CSV</button>
+      <button type="button" id="new-btn" class="ghost">Clear and start new run</button>
+      <span id="copy-msg"></span>
+    </div>
+    <textarea id="csv-out" hidden readonly aria-label="Log as CSV"></textarea>
+    <p class="note">Saved in this browser on this device only. Copy the CSV into your batch record when you finish.</p>
+  </section>
+
+  <details>
+    <summary>Run settings</summary>
+    <div class="settings">
+      <label>Target PUs<input type="number" id="s-target" min="1" step="1"></label>
+      <label><span>Max temp (<span class="deg">°F</span>)</span><input type="number" id="s-max" step="0.5"></label>
+      <label><span>Min peak (<span class="deg">°F</span>)</span><input type="number" id="s-minpeak" step="0.5"></label>
+      <label><span>Cooling (<span class="deg">°F</span>/min)</span><input type="number" id="s-cool" step="0.1"></label>
+      <div class="field"><span id="s-unit-name">Units</span>
+        <div class="select">
+          <button type="button" class="select-trigger" id="s-unit" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="s-unit-name s-unit-label"><span id="s-unit-label">Fahrenheit</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <div class="select-content" id="s-unit-list" role="listbox" aria-labelledby="s-unit-name" hidden>
+            <div class="select-item" role="option" data-value="F" tabindex="-1"><span>Fahrenheit</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
+            <div class="select-item" role="option" data-value="C" tabindex="-1"><span>Celsius</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="note">PUs per minute = 1.393 ^ (°C − 60), counted at 140°F (60°C) and above. Temperature is treated as a straight line between readings. Log the coldest beer in the tank.</p>
+  </details>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var BASE_F = 140;
+  var K = Math.log(1.393) / 1.8; // per °F
+  var KEY = "pu-tracker-run-v1";
+  var DEFAULTS = { target: 75, maxT: 152, minPeak: 145, coolRate: 2, unit: "F" };
+  // Everything is stored in °F. These convert for display and input only.
+  function isC() { return state.settings.unit === "C"; }
+  function deg() { return isC() ? "°C" : "°F"; }
+  function dT(f) { return isC() ? (f - 32) / 1.8 : f; }       // a temperature
+  function dD(x) { return isC() ? x / 1.8 : x; }               // a difference or rate
+  function toF(v) { return isC() ? v * 1.8 + 32 : v; }
+  function tstr(f) { return String(Math.round(dT(f) * 10) / 10) + deg(); }
+
+  function rate(f) { return Math.pow(1.393, (f - 32) / 1.8 - 60); }
+
+  // PUs earned over dt minutes while temperature moves in a straight line from f1 to f2.
+  function seg(f1, f2, dt) {
+    if (dt <= 0) return 0;
+    if (f1 < BASE_F && f2 < BASE_F) return 0;
+    var a = f1, b = f2, d = dt;
+    if (f1 < BASE_F) { d = dt * (f2 - BASE_F) / (f2 - f1); a = BASE_F; }
+    else if (f2 < BASE_F) { d = dt * (f1 - BASE_F) / (f1 - f2); b = BASE_F; }
+    if (Math.abs(b - a) < 1e-6) return rate(a) * d;
+    return d * (rate(b) - rate(a)) / (K * (b - a));
+  }
+
+  // PUs still to come if cooling starts at f and falls at c °F per minute.
+  function coolPU(f, c) {
+    if (f <= BASE_F || c <= 0) return 0;
+    return (rate(f) - 1) / (K * c);
+  }
+
+  function exampleState() {
+    var end = Date.now() - 60000, n = 25, r = [];
+    for (var i = 0; i <= n; i++) {
+      var f = 190 - 60 * Math.exp(-i / 75);
+      r.push({ t: end - (n - i) * 60000, f: Math.round(f * 10) / 10, h: Math.round((172 - (f - 130) * 0.35) * 10) / 10 });
+    }
+    return { name: "Example: fruited sour, 10 bbl", readings: r, coolingAt: null, settings: Object.assign({}, DEFAULTS), example: true };
+  }
+  function blankState() {
+    return { name: "", readings: [], coolingAt: null, settings: Object.assign({}, DEFAULTS), example: false };
+  }
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) {
+        var s = JSON.parse(raw);
+        if (s && Array.isArray(s.readings)) {
+          s.settings = Object.assign({}, DEFAULTS, s.settings || {});
+          return s;
+        }
+      }
+    } catch (e) {}
+    return exampleState();
+  }
+  function save() {
+    if (state.example) return;
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  var state = load();
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = function (x, d) { return (Math.round(x * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d); };
+  function clock(t) {
+    var d = new Date(t), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+
+  function analyze() {
+    var r = state.readings.slice().sort(function (a, b) { return a.t - b.t; });
+    var s = state.settings, rows = [], total = 0, heat = 0;
+    for (var i = 0; i < r.length; i++) {
+      var add = i ? seg(r[i - 1].f, r[i].f, (r[i].t - r[i - 1].t) / 60000) : 0;
+      total += add;
+      if (i) {
+        var ca = state.coolingAt;
+        var frac = (!ca || r[i].t <= ca) ? 1 : (r[i - 1].t >= ca ? 0 : (ca - r[i - 1].t) / (r[i].t - r[i - 1].t));
+        heat += add * frac;
+      }
+      rows.push({ t: r[i].t, f: r[i].f, h: r[i].h, min: (r[i].t - r[0].t) / 60000, add: add, total: total });
+    }
+    var out = { rows: rows, logged: total, last: rows[rows.length - 1] || null, slope: null };
+    if (!out.last) return out;
+    var last = out.last;
+
+    // Hot liquor: gap to the beer, and where the beer levels off if the tank keeps falling as it has.
+    out.hlt = null;
+    var hr = rows.filter(function (x) { return typeof x.h === "number"; });
+    if (hr.length && last.t - hr[hr.length - 1].t <= 5 * 60000) {
+      var hl = hr[hr.length - 1], ratio = null;
+      for (var q = hr.length - 2; q >= 0; q--) {
+        if (hl.f - hr[q].f >= 5) { ratio = Math.max(0, (hr[q].h - hl.h) / (hl.f - hr[q].f)); break; }
+      }
+      var gap = hl.h - last.f;
+      out.hlt = { h: hl.h, gap: gap, level: ratio === null ? null : last.f + gap / (1 + ratio) };
+    }
+
+    // Slope from the newest reading back to one at least 3 minutes older, else the previous one.
+    for (var j = rows.length - 2; j >= 0; j--) {
+      var dt = (last.t - rows[j].t) / 60000;
+      if (dt >= 3 || j === 0 || (state.coolingAt && rows[j].t < state.coolingAt)) {
+        if (dt > 0) out.slope = (last.f - rows[j].f) / dt;
+        break;
+      }
+    }
+
+    var now = state.example ? last.t : Date.now();
+    out.sinceMin = Math.max(0, (now - last.t) / 60000);
+    out.cooling = !!state.coolingAt;
+    out.done = out.cooling && last.t >= state.coolingAt && last.f < BASE_F;
+    var ext = Math.min(out.sinceMin, 3), sl = out.slope || 0;
+    sl = out.cooling ? Math.min(0, sl) : Math.max(0, sl);
+    var estF = last.f + sl * ext;
+    if (!out.cooling) estF = Math.min(estF, Math.max(last.f, s.maxT));
+    if (out.done) estF = last.f;
+    out.estF = estF;
+    out.live = out.done ? 0 : seg(last.f, estF, ext) + (estF >= BASE_F ? rate(estF) * Math.max(0, Math.min(out.sinceMin, 5) - ext) : 0);
+    out.total = total + out.live;
+    out.heat = heat + (out.cooling ? 0 : out.live);
+    out.coolDone = Math.max(0, out.total - out.heat);
+
+    var c = s.coolRate;
+    if (out.cooling && out.slope !== null && out.slope < -0.2) c = -out.slope;
+    out.coolEst = out.done ? 0 : coolPU(estF, c);
+    out.projected = out.total + out.coolEst;
+    out.trigger = !out.cooling && out.projected >= s.target;
+    out.atMax = !out.cooling && estF >= s.maxT - 0.25;
+    out.nearMax = !out.cooling && !out.atMax && out.slope !== null && out.slope > 0 && estF + out.slope >= s.maxT;
+
+    // Minutes until the cooling trigger if the climb continues, capped at the max temperature.
+    out.eta = null;
+    var climb = Math.max(0, out.slope || 0);
+    if (!out.cooling && !out.trigger && (climb > 0.05 || last.f >= BASE_F)) {
+      var T = estF, tot = out.total;
+      for (var m = 1; m <= 18000; m++) {
+        var Tn = Math.min(T + climb / 60, Math.max(T, s.maxT));
+        tot += seg(T, Tn, 1 / 60); T = Tn;
+        if (T >= s.minPeak && tot + coolPU(T, s.coolRate) >= s.target) { out.eta = m / 60; out.etaTemp = T; break; }
+      }
+    }
+    return out;
+  }
+
+  function setStatus(tone, title, sub, label) {
+    $("status").dataset.tone = tone;
+    $("status-title").textContent = title;
+    $("status-sub").textContent = sub || "";
+  }
+
+  function renderStatus(a) {
+    var s = state.settings;
+    if (!a.last) return setStatus("info", "Log your first tank temperature.", "PUs start counting at " + tstr(BASE_F) + ".", "Ready");
+    var stale = (!a.done && a.last.f >= BASE_F && a.sinceMin >= 2)
+      ? " No reading for " + Math.floor(a.sinceMin) + " min, so log one now." : "";
+    if (a.done) {
+      var lo = s.target * 0.85, hi = s.target * 1.4;
+      if (a.total < lo) return setStatus("crit", "Run complete: " + fmt(a.total, 0) + " PUs, under target.", "Target was " + s.target + ". Consider reheating before you package.");
+      if (a.total > hi) return setStatus("warn", "Run complete: " + fmt(a.total, 0) + " PUs, over target.", "Target was " + s.target + ". The beer is safe; taste it for cooked flavor.");
+      return setStatus("good", "Run complete: " + fmt(a.total, 0) + " PUs.", "Target was " + s.target + ". Copy the log into the batch record.");
+    }
+    if (a.cooling) {
+      return setStatus("info", "Cooling. Keep logging until the tank is below " + tstr(BASE_F) + ".",
+        (state.coolingAuto ? "Cooling was detected from the falling temperature. " : "") + "Projected final total: " + fmt(a.projected, 0) + " PUs." + stale, "Cooling");
+    }
+    if (a.trigger && a.last.f < s.minPeak) {
+      return setStatus("warn", "Keep heating to " + tstr(s.minPeak) + ".",
+        "The PU count is met, but the tank has not reached the minimum peak." + stale);
+    }
+    if (a.trigger) {
+      return setStatus("crit", "Start cooling now.",
+        fmt(a.total, 0) + " PUs earned plus about " + fmt(a.coolEst, 0) + " during cool-down reaches the target of " + s.target + ". Then press Mark cooling started.", "Cool now");
+    }
+    var nowRef = state.example ? a.last.t : Date.now();
+    var etaTxt = a.eta ? "Start cooling at about " + hm(nowRef + a.eta * 60000) + ", in " + dur(a.eta) + ", near " + fmt(dT(a.etaTemp), 0) + deg() + "." : "";
+    if (a.hlt && a.last.f < s.minPeak && !(a.slope < 0)) {
+      if (a.hlt.level !== null && a.hlt.level < s.minPeak + 1) {
+        return setStatus("warn", "Hot liquor is running out.",
+          "At this rate the beer levels off near " + fmt(dT(a.hlt.level), 0) + deg() + ", short of the " + tstr(s.minPeak) + " minimum. Add hot water, or pause the hot side and let the tank recover." + stale);
+      }
+      if (a.hlt.gap < 10) {
+        return setStatus("warn", "Hot liquor is only " + fmt(dD(a.hlt.gap), 0) + "° above the beer.",
+          "Heating will stall. Add hot water, or pause the hot side and let the tank recover." + stale);
+      }
+    }
+    if (a.atMax) return setStatus("warn", "Hold at " + tstr(s.maxT) + ". Do not go higher.", etaTxt + stale);
+    if (a.nearMax) return setStatus("warn", "Ease off the heat. Hold at " + tstr(s.maxT) + ".", "The next minute will reach the limit. " + etaTxt + stale);
+    if (a.last.f < BASE_F) {
+      return setStatus("info", "Heating. PU count starts at " + tstr(BASE_F) + ".", etaTxt || "Log readings from about " + tstr(130) + " to measure your climb rate.", "Heating");
+    }
+    return setStatus("info", "Counting PUs. Keep heating.", (etaTxt || "Log another reading to project the cooling point.") + stale, "Counting");
+  }
+
+  function renderTiles(a) {
+    var s = state.settings;
+    $("t-total").textContent = fmt(a.total || 0, a.live > 0 ? 2 : 1);
+    $("t-total-u").textContent = "target " + s.target + (a.live > 0.05 ? ", includes " + fmt(a.live, 1) + " estimated since last reading" : "");
+    $("t-temp").textContent = a.last ? fmt(dT(a.last.f), 1) : "–";
+    $("t-temp-u").textContent = a.last ? deg() + " at " + clock(a.last.t) + (Math.abs(a.estF - a.last.f) >= 0.1 ? ", about " + fmt(dT(a.estF), 1) + " now" : "") : deg();
+    $("t-rate").textContent = a.last && !a.done && a.estF >= BASE_F ? fmt(rate(a.estF), 2) : "0.00";
+    $("t-climb").textContent = a.slope === null || a.slope === undefined ? "–" : (a.slope > 0 ? "+" : "") + fmt(dD(a.slope), 2);
+
+    var scale = Math.max(s.target, a.projected || 0) || 1;
+    var hw = 100 * (a.heat || 0) / scale, dw = 100 * (a.coolDone || 0) / scale, cw = 100 * (a.coolEst || 0) / scale;
+    $("bar-logged").style.width = hw + "%";
+    $("bar-cooldone").style.left = hw + "%";
+    $("bar-cooldone").style.width = dw + "%";
+    $("bar-cool").style.left = (hw + dw) + "%";
+    $("bar-cool").style.width = cw + "%";
+    var txt = "No readings yet.";
+    if (a.last && a.done) txt = fmt(a.heat, 1) + " heating + " + fmt(a.coolDone, 1) + " cooling = " + fmt(a.total, 1) + " of " + s.target + ".";
+    else if (a.last && a.cooling) txt = fmt(a.heat, 1) + " heating, " + fmt(a.coolDone, 1) + " cooling so far, about " + fmt(a.coolEst, 1) + " more expected. Projected final " + fmt(a.projected, 0) + " of " + s.target + ".";
+    else if (a.last) txt = fmt(a.heat || 0, 1) + " earned heating, about " + fmt(a.coolEst || 0, 1) + " more expected while cooling. Projected final " + fmt(a.projected, 0) + " of " + s.target + ".";
+    $("lg-proj").textContent = txt;
+  }
+
+  function renderChart(a) {
+    var svg = $("chart"), W = Math.max(300, Math.min(720, $("chart-wrap").clientWidth || 640)), H = W < 500 ? 200 : 240, L = 38, R = 38, T = 14, B = 34;
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    var rows = a.rows, s = state.settings, h = "";
+    var xmax = Math.max(10, rows.length ? rows[rows.length - 1].min : 10);
+    var fs = rows.map(function (r) { return dT(r.f); });
+    var tick = isC() ? 5 : 10;
+    var fmin = Math.floor(Math.min.apply(null, fs.concat([dT(BASE_F) - tick])) / tick) * tick;
+    var hs = rows.filter(function (r) { return typeof r.h === "number"; });
+    var fmax = Math.ceil((Math.max.apply(null, fs.concat([dT(s.maxT)], hs.map(function (r) { return dT(r.h); }))) + dD(3)) / tick) * tick;
+    $("lg-hlt").hidden = !hs.length;
+    var pmax = Math.ceil(Math.max(s.target, a.logged || 0) * 1.15 / 10) * 10;
+    var X = function (m) { return L + (W - L - R) * m / xmax; };
+    var YD = function (d) { return T + (H - T - B) * (1 - (d - fmin) / (fmax - fmin)); };
+    var YF = function (f) { return YD(dT(f)); };
+    var YP = function (p) { return T + (H - T - B) * (1 - p / pmax); };
+    var fstep = (fmax - fmin) > 8 * tick ? 2 * tick : tick;
+    for (var f = fmin; f <= fmax; f += fstep) {
+      h += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + YD(f) + '" y2="' + YD(f) + '"/>';
+      h += '<text x="' + (L - 8) + '" y="' + (YD(f) + 4) + '" text-anchor="end">' + f + '</text>';
+    }
+    for (var i = 0; i <= 4; i++) {
+      var p = pmax * i / 4;
+      h += '<text x="' + (W - R + 8) + '" y="' + (YP(p) + 4) + '">' + Math.round(p) + '</text>';
+    }
+    var xstep = xmax > 120 ? 30 : xmax > 60 ? 15 : xmax > 25 ? 10 : 5;
+    if (W < 500) xstep *= 2;
+    for (var m = 0; m <= xmax; m += xstep) {
+      h += '<text x="' + X(m) + '" y="' + (H - 12) + '" text-anchor="middle">' + m + '</text>';
+    }
+    h += '<line class="ref" x1="' + L + '" x2="' + (W - R) + '" y1="' + YF(BASE_F) + '" y2="' + YF(BASE_F) + '"/>';
+    h += '<text x="' + (L + 6) + '" y="' + (YF(BASE_F) + 14) + '">' + tstr(BASE_F) + '</text>';
+    h += '<line class="ref" x1="' + L + '" x2="' + (W - R) + '" y1="' + YP(s.target) + '" y2="' + YP(s.target) + '"/>';
+    h += '<text x="' + (L + 6) + '" y="' + (YP(s.target) - 5) + '">target ' + s.target + ' PU</text>';
+    if (rows.length) {
+      var tp = "", tc = "", pp = "", ci = rows.length - 1;
+      if (state.coolingAt) { ci = 0; rows.forEach(function (r, k) { if (r.t <= state.coolingAt) ci = k; }); }
+      rows.forEach(function (r, k) {
+        var pt = X(r.min).toFixed(1) + " " + YF(r.f).toFixed(1);
+        if (k <= ci) tp += (k ? "L" : "M") + pt;
+        if (k >= ci) tc += (k > ci ? "L" : "M") + pt;
+        pp += (k ? "L" : "M") + X(r.min).toFixed(1) + " " + YP(r.total).toFixed(1);
+      });
+      var e = rows[rows.length - 1];
+      if (hs.length > 1) {
+        h += '<path class="hlt" d="' + hs.map(function (r, k) { return (k ? "L" : "M") + X(r.min).toFixed(1) + " " + YF(r.h).toFixed(1); }).join("") + '"/>';
+      }
+      h += '<path class="pu" d="' + pp + '"/><path class="temp" d="' + tp + '"/>';
+      if (ci < rows.length - 1) h += '<path class="temp-cool" d="' + tc + '"/>';
+      h += '<circle class="dot-pu" r="3" cx="' + X(e.min) + '" cy="' + YP(e.total) + '"/>';
+      h += '<circle class="' + (ci < rows.length - 1 ? "dot-cool" : "dot-temp") + '" r="3" cx="' + X(e.min) + '" cy="' + YF(e.f) + '"/>';
+    }
+    svg.innerHTML = h;
+  }
+
+  function renderLog(a) {
+    var body = $("log-body");
+    body.textContent = "";
+    if (!a.rows.length) {
+      var tr0 = document.createElement("tr"), td0 = document.createElement("td");
+      td0.colSpan = 6; td0.textContent = "No readings yet."; td0.style.textAlign = "left";
+      tr0.appendChild(td0); body.appendChild(tr0); $("th-hlt").hidden = true; return;
+    }
+    var hasH = a.rows.some(function (r) { return typeof r.h === "number"; });
+    $("th-hlt").hidden = !hasH;
+    a.rows.slice().reverse().forEach(function (r) {
+      var tr = document.createElement("tr");
+      var cells = [clock(r.t), fmt(dT(r.f), 1)];
+      if (hasH) cells.push(typeof r.h === "number" ? fmt(dT(r.h), 1) : "");
+      cells.concat([fmt(r.f >= BASE_F ? rate(r.f) : 0, 2), fmt(r.total, 1)]).forEach(function (v) {
+        var td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+      });
+      var td = document.createElement("td"), b = document.createElement("button");
+      b.type = "button"; b.textContent = "\u00d7"; b.title = "Remove this reading"; b.setAttribute("aria-label", "Remove reading at " + clock(r.t));
+      b.addEventListener("click", function () {
+        state.readings = state.readings.filter(function (x) { return !(x.t === r.t && x.f === r.f); });
+        save(); render();
+      });
+      td.appendChild(b); tr.appendChild(td); body.appendChild(tr);
+    });
+  }
+
+  function render() {
+    var a = analyze();
+    $("example-note").hidden = !state.example;
+    $("cool-btn").textContent = state.coolingAt ? "Undo cooling start" : "Mark cooling started";
+    renderStatus(a); renderTiles(a); renderChart(a); renderLog(a); renderSince(a); renderHlt(a); alerts(a);
+  }
+  // The time field shows the current time until someone edits it.
+  var timeTouched = false;
+  function setNowTime() {
+    var el = $("time-input");
+    if (timeTouched || document.activeElement === el) return;
+    el.value = clock(Date.now());
+  }
+  $("time-input").addEventListener("input", function () { timeTouched = !!this.value; });
+  $("time-input").addEventListener("blur", function () { if (!this.value) { timeTouched = false; setNowTime(); } });
+
+  function dur(min) {
+    var sec = Math.max(0, Math.round(min * 60));
+    if (sec >= 3600) return Math.floor(sec / 3600) + " h " + Math.round((sec % 3600) / 60) + " min";
+    return Math.floor(sec / 60) + ":" + (sec % 60 < 10 ? "0" : "") + (sec % 60);
+  }
+  function hm(t) { return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
+
+  function renderSince(a) {
+    var el = $("since");
+    if (state.example || !a.last || a.done) { el.textContent = ""; return; }
+    var sec = Math.floor(a.sinceMin * 60), ss = sec % 60;
+    el.textContent = "Last reading " + Math.floor(sec / 60) + ":" + (ss < 10 ? "0" : "") + ss + " ago";
+    el.dataset.late = (a.last.f >= BASE_F && sec >= 90) ? "1" : "0";
+  }
+
+  function renderHlt(a) {
+    var el = $("hlt-line");
+    if (!a.last || !a.hlt || a.cooling || a.slope < -0.5) { el.textContent = ""; return; }
+    var txt = "Hot liquor " + tstr(a.hlt.h) + ", " + fmt(dD(a.hlt.gap), 0) + "° above the beer.";
+    if (a.hlt.level !== null) txt += " At this rate the beer levels off near " + fmt(dT(a.hlt.level), 0) + deg() + ".";
+    else txt += " Log it again once the beer has risen " + (isC() ? "3" : "5") + "° to project where the beer levels off.";
+    el.textContent = txt;
+  }
+
+  // Sound: one beep each minute without a reading above the PU start, three when it is time to cool.
+  var audio = null, soundOn = false, lastBeepK = 0, trigBeeped = false;
+  function beep(n) {
+    if (!audio) return;
+    try {
+      for (var i = 0; i < n; i++) {
+        var o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime + i * 0.3;
+        o.frequency.value = 880; g.gain.value = 0.15;
+        o.connect(g); g.connect(audio.destination); o.start(t0); o.stop(t0 + 0.15);
+      }
+    } catch (e) {}
+  }
+  function alerts(a) {
+    if (!soundOn || state.example || !a.last || a.done) { lastBeepK = 0; return; }
+    var k = Math.floor(a.sinceMin);
+    if (a.last.f >= BASE_F && k >= 1 && k !== lastBeepK) beep(1);
+    lastBeepK = k;
+    var trig = !!a.trigger && a.last.f >= state.settings.minPeak;
+    if (trig && !trigBeeped) beep(3);
+    trigBeeped = trig;
+  }
+  $("sound-btn").addEventListener("click", function () {
+    if (soundOn) soundOn = false;
+    else {
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        audio = audio || new AC();
+        if (audio.resume) audio.resume();
+        soundOn = true; beep(1);
+      } catch (e) { $("entry-error").textContent = "Sound is not available in this browser."; }
+    }
+    this.textContent = soundOn ? "Sound on" : "Sound off";
+    this.setAttribute("aria-pressed", soundOn ? "true" : "false");
+  });
+
+  function tick() {
+    setNowTime();
+    if (state.example) return;
+    var a = analyze(); renderStatus(a); renderTiles(a); renderSince(a); alerts(a);
+  }
+
+  function leaveExample() {
+    if (state.example) { state = blankState(); syncInputs(); }
+  }
+  function syncInputs() {
+    $("s-target").value = state.settings.target;
+    $("s-max").value = Math.round(dT(state.settings.maxT) * 10) / 10;
+    $("s-minpeak").value = Math.round(dT(state.settings.minPeak) * 10) / 10;
+    $("s-cool").value = Math.round(dD(state.settings.coolRate) * 100) / 100;
+    $("s-unit-label").textContent = isC() ? "Celsius" : "Fahrenheit";
+    Array.prototype.forEach.call(document.querySelectorAll("#s-unit-list .select-item"), function (el) {
+      el.setAttribute("aria-selected", el.dataset.value === state.settings.unit ? "true" : "false");
+    });
+    $("temp-input").placeholder = isC() ? "64.5" : "148.5";
+    Array.prototype.forEach.call(document.querySelectorAll(".deg"), function (el) { el.textContent = deg(); });
+  }
+
+  $("entry-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var f = toF(parseFloat($("temp-input").value)), err = $("entry-error");
+    if (!isFinite(f) || f < 32 || f > 212) { err.textContent = "Enter a tank temperature between " + (isC() ? "0 and 100°C." : "32 and 212°F."); return; }
+    f = Math.round(f * 100) / 100;
+    var t = Date.now(), tv = $("time-input").value;
+    if (timeTouched && tv) {
+      var p = tv.split(":"), d = new Date();
+      d.setHours(+p[0], +p[1], p[2] ? +p[2] : 0, 0);
+      t = d.getTime();
+      if (t > Date.now() + 60000) t -= 86400000; // a time later than now means before midnight
+    }
+    var hv = $("hlt-input").value.trim(), hh = null;
+    if (hv !== "") {
+      hh = toF(parseFloat(hv));
+      if (!isFinite(hh) || hh < 32 || hh > 250) { err.textContent = "Enter a hot liquor temperature between " + (isC() ? "0 and 121°C" : "32 and 250°F") + ", or leave it blank."; return; }
+      hh = Math.round(hh * 100) / 100;
+    }
+    err.textContent = "";
+    leaveExample();
+    var rd = { t: t, f: f };
+    if (hh !== null) rd.h = hh;
+    state.readings.push(rd);
+    // Cooling is detected when the tank falls 3°F from a peak at or above the PU start.
+    if (!state.coolingAt && !state.autoOff) {
+      var sorted = state.readings.slice().sort(function (a, b) { return a.t - b.t; }), pk = sorted[0];
+      sorted.forEach(function (x) { if (x.f >= pk.f) pk = x; });
+      var newest = sorted[sorted.length - 1];
+      if (pk.f >= BASE_F && newest.t > pk.t && pk.f - newest.f >= 3) { state.coolingAt = pk.t; state.coolingAuto = true; }
+    }
+    $("temp-input").value = ""; $("hlt-input").value = ""; timeTouched = false; setNowTime();
+    save(); render(); $("temp-input").focus();
+  });
+
+  $("cool-btn").addEventListener("click", function () {
+    if (state.example) return;
+    if (state.coolingAt) { if (state.coolingAuto) state.autoOff = true; state.coolingAt = null; }
+    else state.coolingAt = Date.now();
+    state.coolingAuto = false;
+    save(); render();
+  });
+  $("start-real").addEventListener("click", function () { leaveExample(); save(); render(); $("temp-input").focus(); });
+
+  [["s-target", "target", 1], ["s-max", "maxT", 141], ["s-minpeak", "minPeak", 140], ["s-cool", "coolRate", 0.1]].forEach(function (x) {
+    $(x[0]).addEventListener("change", function () {
+      var v = parseFloat(this.value);
+      if (x[1] === "maxT" || x[1] === "minPeak") v = Math.round(toF(v) * 100) / 100;
+      if (x[1] === "coolRate" && isC()) v = v * 1.8;
+      if (!isFinite(v) || v < x[2]) { syncInputs(); return; }
+      state.settings[x[1]] = v; save(); render();
+    });
+  });
+
+  (function () {
+    var trig = $("s-unit"), list = $("s-unit-list");
+    var items = Array.prototype.slice.call(list.querySelectorAll(".select-item"));
+    function open() {
+      list.hidden = false; trig.setAttribute("aria-expanded", "true");
+      (list.querySelector('[aria-selected="true"]') || items[0]).focus();
+    }
+    function close(refocus) {
+      list.hidden = true; trig.setAttribute("aria-expanded", "false");
+      if (refocus) trig.focus();
+    }
+    function pick(el) {
+      state.settings.unit = el.dataset.value === "C" ? "C" : "F";
+      save(); syncInputs(); render(); close(true);
+    }
+    trig.addEventListener("click", function () { list.hidden ? open() : close(false); });
+    trig.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); }
+    });
+    items.forEach(function (el, i) {
+      el.addEventListener("click", function () { pick(el); });
+      el.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(el); }
+        else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); items[(i + items.length - 1) % items.length].focus(); }
+        else if (e.key === "Escape") { e.preventDefault(); close(true); }
+        else if (e.key === "Tab") { close(false); }
+      });
+    });
+    document.addEventListener("click", function (e) {
+      if (!list.hidden && !trig.contains(e.target) && !list.contains(e.target)) close(false);
+    });
+  })();
+
+  var armed = false;
+  $("new-btn").addEventListener("click", function () {
+    if (!armed) {
+      armed = true; this.textContent = "Press again to clear all readings";
+      var self = this; setTimeout(function () { armed = false; self.textContent = "Clear and start new run"; }, 4000);
+      return;
+    }
+    armed = false; this.textContent = "Clear and start new run";
+    var keep = state.settings; state = blankState(); state.settings = keep;
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    syncInputs(); render();
+  });
+
+  $("copy-btn").addEventListener("click", function () {
+    var a = analyze();
+    var lines = ["time,minute," + (isC() ? "temp_c,hot_liquor_c" : "temp_f,hot_liquor_f") + ",pu_per_min,pu_added,pu_total"];
+    a.rows.forEach(function (r) {
+      lines.push([clock(r.t), fmt(r.min, 1), fmt(dT(r.f), 1), typeof r.h === "number" ? fmt(dT(r.h), 1) : "", fmt(r.f >= BASE_F ? rate(r.f) : 0, 2), fmt(r.add, 2), fmt(r.total, 1)].join(","));
+    });
+    var csv = lines.join("\n"), msg = $("copy-msg"), out = $("csv-out");
+    out.hidden = false; out.value = csv; out.select();
+    msg.textContent = a.rows.length + " readings are in the box below. Select all and copy if it did not copy for you.";
+    try {
+      navigator.clipboard.writeText(csv).then(function () { msg.textContent = "Copied " + a.rows.length + " readings. They are also in the box below."; }, function () {});
+    } catch (e) {}
+  });
+
+  syncInputs();
+  setNowTime();
+  render();
+  window.addEventListener("resize", function () { renderChart(analyze()); });
+  setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>
